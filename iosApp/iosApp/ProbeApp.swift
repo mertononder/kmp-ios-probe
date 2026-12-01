@@ -15,7 +15,9 @@ struct ProbeApp: App {
 
 struct SharedRootView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
-        MainViewControllerKt.MainViewController(routing: ValhallaBridge())
+        let factory = RoutingFactory()
+        return MainViewControllerKt.MainViewController(
+            routing: ValhallaBridge(), factory: factory, runner: RoutingProbe(factory: factory))
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}

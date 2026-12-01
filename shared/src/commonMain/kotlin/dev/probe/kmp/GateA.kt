@@ -83,7 +83,7 @@ fun sqliteSmokeTest(dbPath: String): String {
             st.step()
             st.getLong(0)
         }
-        // Full-text search is optional: LORE does not use it, and the SQLite copy that wins the iOS link may lack it.
+        // Full-text search is optional: the SQLite copy that wins the iOS link may lack it.
         val fts = try {
             conn.execSQL("CREATE VIRTUAL TABLE ride_fts USING fts5(title)")
             conn.execSQL("INSERT INTO ride_fts(rowid, title) SELECT id, title FROM ride")

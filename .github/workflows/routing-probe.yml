@@ -1,0 +1,88 @@
+name: Routing probe
+
+# The routing package alone: template, route, trace, errors, tiles over HTTP, memory. See ci/routing-probe.sh.
+on:
+  push:
+    branches: [routing-probe]
+  workflow_dispatch:
+
+concurrency:
+  group: routing-probe
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.konan
+          key: gate-${{ runner.os }}-${{ hashFiles('shared/build.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+      - run: chmod +x gradlew && ./gradlew :shared:desktopTest :shared:compileKotlinIosSimulatorArm64 --console=plain
+
+  # A few dozen MB of tiles, so that the cache size has something to limit.
+  region:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: tiles
+        with:
+          path: build/region
+          key: region-tiles-${{ hashFiles('ci/build-region.sh') }}
+      - if: steps.tiles.outputs.cache-hit != 'true'
+        run: bash ci/build-region.sh "$PWD/build/region"
+      - run: tar -cf region.tar -C build/region .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: region
+          path: region.tar
+          retention-days: 1
+
+  routing:
+    needs: [gate, region]
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.4.1.app || echo "Xcode 26.4.1 not on this image; using the default"
+          xcodebuild -version
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.konan
+          key: ios-${{ runner.os }}-${{ hashFiles('shared/build.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: region
+      - run: mkdir -p build/region && tar -xf region.tar -C build/region
+      - run: brew install xcodegen
+      - name: Build and run the checks
+        run: chmod +x gradlew && bash ci/routing-probe.sh "$PWD/build/region"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: routing
+          path: build/routing
+          retention-days: 30
