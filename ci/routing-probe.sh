@@ -114,7 +114,8 @@ run config routing-config 180
 run demand routing-demand 420
 for mb in 64 192 1000; do run "memory-andorra-$mb" routing-memory 120 -probeCacheMb "$mb" -probeSet andorra; done
 if [ -d "$DOCS/region" ]; then
-  for mb in 8 64 192 1000; do run "memory-region-$mb" routing-memory 240 -probeCacheMb "$mb" -probeSet region; done
+  for mb in 8 64 192 1000; do run "memory-region-$mb" routing-memory 300 -probeCacheMb "$mb" -probeSet region; done
+  for mb in 64 192; do run "memory-region-lru-$mb" routing-memory 300 -probeCacheMb "$mb" -probeSet region -probeLru YES; done
 fi
 
 xcrun simctl spawn "$UDID" log show --last 20m --predicate "process == \"$APP_NAME\"" --style compact > "$OUT/app.log" 2>/dev/null || true

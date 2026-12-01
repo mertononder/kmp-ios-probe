@@ -7,7 +7,7 @@ OUT="$1"
 WORK="$(mktemp -d)"
 python3 -m venv "$WORK/venv"
 "$WORK/venv/bin/pip" install --quiet "pyvalhalla==3.9.1"
-curl -fsSL -o "$WORK/region.osm.pbf" https://download.geofabrik.de/europe/luxembourg/luxembourg-latest.osm.pbf
+curl -fsSL -o "$WORK/region.osm.pbf" https://download.geofabrik.de/europe/slovenia-latest.osm.pbf
 ls -la "$WORK/region.osm.pbf"
 mkdir -p "$WORK/tiles" "$OUT"
 export PATH="$WORK/venv/bin:$PATH"

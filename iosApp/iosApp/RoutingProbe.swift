@@ -478,12 +478,18 @@ final class RoutingProbe: NSObject, NativeProbeRunner {
         func box(_ a: Double, _ b: Double, _ c: Double, _ d: Double) -> [[Double]] {
             [[lon + b, lat + a], [lon + d, lat + a], [lon + d, lat + c], [lon + b, lat + c], [lon + b, lat + a]]
         }
-        let ring = [box(-0.006, -0.008, -0.0058, 0.008), box(0.0058, -0.008, 0.006, 0.008),
-                    box(-0.006, -0.008, 0.006, -0.0078), box(-0.006, 0.0078, 0.006, 0.008)]
+        let ring = [box(-0.004, -0.005, -0.0039, 0.005), box(0.0039, -0.005, 0.004, 0.005),
+                    box(-0.004, -0.005, 0.004, -0.0049), box(-0.004, 0.0049, 0.004, 0.005)]
         let ringed = route(engine, request([town, valley], extra: ["exclude_polygons": ring])).1
-        put("unroutable_ring", ringed)
-        let excluded = route(engine, request([town, valley], extra: ["exclude_locations": [["lat": 42.5300, "lon": 1.5560]]])).1
-        put("exclude_locations", excluded)
+        expect("unroutable_ring", !isOk(ringed), ringed)
+        let usual = route(engine, target)
+        let usualShape = ((json(usual.0 ?? "")["trip"] as? [String: Any])?["legs"] as? [[String: Any]])?.first?["shape"] as? String
+        let usualPoints = decode(usualShape ?? "")
+        if usualPoints.count > 10 {
+            let middle = usualPoints[usualPoints.count / 2]
+            let detour = route(engine, request([town, valley], extra: ["exclude_locations": [["lat": middle.0, "lon": middle.1]]])).1
+            expect("exclude_locations_changes_route", isOk(detour) && detour["km"] as? Double != usual.1["km"] as? Double, detour)
+        }
         put("format_pbf", raw { try engine.route(rawRequest: self.request([town, valley], extra: ["format": "pbf"])) }.1)
         put("format_osrm", raw { try engine.route(rawRequest: self.request([town, valley], extra: ["format": "osrm"])) }.1)
         put("trace_bad_json", raw { try engine.traceAttributes(rawRequest: "not json") }.1)
@@ -607,15 +613,20 @@ final class RoutingProbe: NSObject, NativeProbeRunner {
         var names: [String] = []
         var magic = Set<String>()
         var bytes = 0
+        var id = ""
         if let walker = files.enumerator(atPath: dir) {
             for case let name as String in walker where name.contains(".") {
+                if name == "id.txt" {
+                    id = (try? String(contentsOfFile: dir + "/" + name, encoding: .utf8)) ?? "?"
+                    continue
+                }
                 let data = files.contents(atPath: dir + "/" + name) ?? Data()
                 names.append(name)
                 bytes += data.count
                 magic.insert(data.prefix(2).map { String(format: "%02x", $0) }.joined())
             }
         }
-        return ["count": names.count, "bytes": bytes, "first_two_bytes": magic.sorted(), "names": names.sorted().prefix(12).map { $0 }]
+        return ["count": names.count, "bytes": bytes, "first_two_bytes": magic.sorted(), "id_txt": id, "names": names.sorted().prefix(12).map { $0 }]
     }
 
     @discardableResult
@@ -702,11 +713,36 @@ final class RoutingProbe: NSObject, NativeProbeRunner {
         expect("cached_folder_server_down", isOk(offlineRoute), ["route": offlineRoute, "server": json(control("log"))])
         offline?.close()
         // The same folder without any URL in the config.
-        let (folderOnly, _) = open(dirConfig("folder-only", dir))
-        let folderRoute = route(folderOnly, request([town, valley])).1
-        expect("cached_folder_no_url", isOk(folderRoute), folderRoute)
+        let (folderOnly, folderOpen) = open(dirConfig("folder-only", dir))
+        expect("cached_folder_no_url_is_refused", folderOnly == nil, folderOpen)
         folderOnly?.close()
+        // The engine writes the URL (and the build id) of the tiles to id.txt and refuses another URL for that folder.
+        let (other, otherOpen) = open(urlConfig("other-url", kind: "gzce", set: "andorra", dir: dir, gz: true))
+        expect("cached_folder_other_url_is_refused", other == nil, otherOpen)
+        other?.close()
+        let idPath = dir + "/id.txt"
+        put("id_txt", (try? String(contentsOfFile: idPath, encoding: .utf8)) ?? "missing")
+        try? files.moveItem(atPath: idPath, toPath: dir + "-id-aside.txt")
+        let (noId, noIdOpen) = open(dirConfig("folder-without-id", dir))
+        let noIdRoute = route(noId, request([town, valley])).1
+        expect("cached_folder_without_id_txt_no_url", isOk(noIdRoute), ["open": noIdOpen, "route": noIdRoute])
+        noId?.close()
         _ = control("up")
+        _ = control("reset")
+        let (newUrl, newUrlOpen) = open(urlConfig("folder-without-id-url", kind: "gz", set: "andorra", dir: dir, gz: true))
+        let newUrlRoute = route(newUrl, request([town, valley])).1
+        expect("cached_folder_without_id_txt_url", isOk(newUrlRoute),
+               ["open": newUrlOpen, "route": newUrlRoute, "server": json(control("log")), "stored": stored(dir)])
+        newUrl?.close()
+
+        // A folder whose tiles belong to another build than the server: id.txt with a foreign build id.
+        let mixed = fresh("mixed-build")
+        try? Data("\(server)/gz/andorra/{tilePath}\n12345\n".utf8).write(to: URL(fileURLWithPath: mixed + "/id.txt"))
+        let (mixedEngine, mixedOpen) = open(urlConfig("mixed", kind: "gz", set: "andorra", dir: mixed, gz: true))
+        let mixedFirst = route(mixedEngine, request([town, valley])).1
+        let mixedSecond = route(mixedEngine, request([town, valley])).1
+        mixedEngine?.close()
+        put("other_build_id", ["open": mixedOpen, "route": mixedFirst, "route_again": mixedSecond, "stored": stored(mixed)])
 
         // Does the shared URL cache answer for the server? Cacheable headers, fresh folder each time.
         section = "c_url_cache"
@@ -730,7 +766,7 @@ final class RoutingProbe: NSObject, NativeProbeRunner {
         // A larger region, if the CI built one.
         section = "c_region"
         if control("sets").contains("region") {
-            let region = demand("region", kind: "gz", gz: true, source: "region", points: [(49.47, 6.366), (50.1211, 6.0019)])
+            let region = demand("region", kind: "gz", gz: true, source: "region", points: [(45.5481, 13.7302), (46.6625, 16.1664)])
             expect("region_on_demand", routed(region), region)
         } else {
             put("region", "not built")
@@ -767,30 +803,47 @@ final class RoutingProbe: NSObject, NativeProbeRunner {
         section = "e_memory"
         let cacheMb = defaults.integer(forKey: "probeCacheMb")
         let source = defaults.string(forKey: "probeSet") ?? "andorra"
+        let lru = defaults.bool(forKey: "probeLru")
         put("cache_mb", cacheMb)
         put("set", source)
+        put("lru_hard_control", lru)
         let before = vm()
-        let path = source == "andorra" ? tarConfig("memory", cacheMb: cacheMb) : dirConfig("memory", regionDir, cacheMb: cacheMb)
-        let (engine, info) = open(path)
+        var object = templateObject()
+        if source == "andorra" {
+            set(&object, "mjolnir", "tile_extract", andorraTar)
+        } else {
+            set(&object, "mjolnir", "tile_dir", regionDir)
+        }
+        set(&object, "mjolnir", "max_cache_size", cacheMb * 1_000_000)
+        if lru {
+            set(&object, "mjolnir", "use_lru_mem_cache", true)
+            set(&object, "mjolnir", "lru_mem_cache_hard_control", true)
+        }
+        let (engine, info) = open(write(object, "memory"))
         put("open", info)
         guard let engine else { expect("open", false, info); return }
         let opened = vm()
+        let sampler = FootprintSampler { self.footprint() }
         var rows: [[String: Any]] = []
         let pairs: [((Double, Double), (Double, Double))] = source == "andorra"
             ? (0..<10).map { _ in (south, pass) }
-            : [((49.4700, 6.3660), (50.1211, 6.0019)), ((49.6116, 6.1319), (50.0547, 6.0314)),
-               ((49.8114, 6.4217), (49.9661, 5.9317)), ((49.4958, 5.9806), (49.9350, 6.2089)),
-               ((49.7658, 5.8883), (49.5450, 6.3667)), ((50.0547, 6.0314), (49.4958, 5.9806)),
-               ((49.8678, 6.1561), (49.4700, 6.3660)), ((50.1211, 6.0019), (49.5450, 6.3667)),
-               ((49.9661, 5.9317), (49.4700, 6.3660)), ((49.4700, 6.3660), (50.1211, 6.0019))]
+            : [((45.5481, 13.7302), (46.6625, 16.1664)), ((46.4845, 13.7857), (45.5711, 15.1889)),
+               ((45.9560, 13.6484), (46.4199, 15.8700)), ((46.3380, 13.5523), (45.9033, 15.5911)),
+               ((45.6430, 14.8633), (46.5547, 15.6459)), ((46.0024, 14.0275), (46.3592, 15.1103)),
+               ((45.8042, 15.1689), (46.0569, 14.5058)), ((45.7749, 14.2137), (46.2397, 15.2677)),
+               ((46.6625, 16.1664), (46.3380, 13.5523)), ((45.5481, 13.7302), (46.6625, 16.1664))]
         var good = 0
+        // Avoiding motorways makes the search open far more tiles, as a scenic profile does.
+        let options: [String: Any] = ["alternates": 2, "costing_options": ["motorcycle": ["use_highways": 0.0, "use_tolls": 0.0]]]
         for (from, to) in pairs {
-            let answer = route(engine, request([from, to], extra: ["alternates": 2])).1
+            sampler.reset()
+            let answer = route(engine, request([from, to], extra: options)).1
             if isOk(answer) { good += 1 }
             let now = vm()
-            rows.append(["ms": answer["ms"] ?? -1, "km": answer["km"] ?? -1, "ok": isOk(answer),
-                         "error": answer["shape"] ?? "", "footprint_mb": now.0, "resident_mb": now.1])
+            rows.append(["ms": answer["ms"] ?? -1, "km": answer["km"] ?? -1, "ok": isOk(answer), "error": answer["shape"] ?? "",
+                         "footprint_mb": now.0, "resident_mb": now.1, "peak_footprint_mb": sampler.peak()])
         }
+        sampler.stop()
         put("routes", rows)
         let end = vm()
         engine.close()
@@ -799,6 +852,49 @@ final class RoutingProbe: NSObject, NativeProbeRunner {
         expect("ten_routes", good == 10, good)
         put("footprint_mb", ["before": before.0, "opened": opened.0, "after_ten": end.0, "closed": closed.0])
         put("resident_mb", ["before": before.1, "opened": opened.1, "after_ten": end.1, "closed": closed.1, "peak": closed.2])
-        put("tile_files", stored(source == "andorra" ? andorraDir : regionDir))
+    }
+}
+
+/// Highest footprint between two resets, sampled every two milliseconds from its own thread.
+private final class FootprintSampler {
+    private let lock = NSLock()
+    private var highest = 0.0
+    private var running = true
+
+    init(_ read: @escaping () -> Double) {
+        let thread = Thread { [self] in
+            while keepGoing() {
+                let value = read()
+                lock.lock()
+                highest = max(highest, value)
+                lock.unlock()
+                usleep(2_000)
+            }
+        }
+        thread.start()
+    }
+
+    private func keepGoing() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return running
+    }
+
+    func reset() {
+        lock.lock()
+        highest = 0
+        lock.unlock()
+    }
+
+    func peak() -> Double {
+        lock.lock()
+        defer { lock.unlock() }
+        return highest
+    }
+
+    func stop() {
+        lock.lock()
+        running = false
+        lock.unlock()
     }
 }
