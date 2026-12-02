@@ -1,0 +1,106 @@
+name: Session probe v2
+
+# Background location (two options), a stop, a terminate, audio session and clip containers, speech, notifications
+# without authorization, an App Intent, purpose strings, CallKit and an iOS 18 class from Kotlin. See session-probe/.
+on:
+  push:
+    branches: [ride-probe-v2]
+  workflow_dispatch:
+
+concurrency:
+  group: session-probe
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.4.1.app || echo "Xcode 26.4.1 not on this image; using the default"
+          xcodebuild -version
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.konan
+          key: session-${{ runner.os }}-${{ hashFiles('session-probe/kit/build.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+      - run: brew install xcodegen
+      - name: Build both variants
+        run: chmod +x gradlew && bash session-probe/ci/run.sh build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apps
+          path: build/session/apps
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: part-build
+          path: build/session/build
+          retention-days: 30
+
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: locA
+            os: macos-26
+          - part: locB
+            os: macos-26
+          - part: misc
+            os: macos-26
+          # An image that still carries iOS 17 simulator runtimes (the app's minimum).
+          - part: ios17
+            os: macos-14
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        if: matrix.os == 'macos-26'
+        run: sudo xcode-select -s /Applications/Xcode_26.4.1.app || echo "default Xcode"
+      - uses: actions/download-artifact@v4
+        with:
+          name: apps
+          path: build/session/apps
+      - name: Run ${{ matrix.part }}
+        run: bash session-probe/ci/run.sh ${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: part-${{ matrix.part }}
+          path: |
+            build/session/${{ matrix.part }}
+            !build/session/${{ matrix.part }}/app
+            !build/session/${{ matrix.part }}/svc
+          retention-days: 30
+
+  report:
+    needs: [build, run]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: parts
+      - run: python3 session-probe/ci/merge.py parts ride-spike-v2.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ride-spike-v2
+          path: ride-spike-v2.json
+          retention-days: 90

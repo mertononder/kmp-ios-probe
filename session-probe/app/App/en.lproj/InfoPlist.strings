@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "Records the test route and plays test sounds, also with the screen off.";
+"session" = "EN: the test session needs your exact position.";
+"route" = "EN: the test route needs your exact position.";

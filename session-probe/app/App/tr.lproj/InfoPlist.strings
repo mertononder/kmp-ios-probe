@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "Deneme rotasını kaydeder ve deneme seslerini çalar, ekran kapalıyken de.";
+"session" = "TR: deneme oturumu tam konumunu ister.";
+"route" = "TR: deneme rotası tam konumunu ister.";
