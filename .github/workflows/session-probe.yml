@@ -60,11 +60,13 @@ jobs:
             os: macos-26
           - part: locB
             os: macos-26
+          - part: locAB
+            os: macos-26
           - part: misc
             os: macos-26
-          # An image that still carries iOS 17 simulator runtimes (the app's minimum).
+          # macos-14 is retired ("not supported"); the part downloads an iOS 17 runtime if the image has none.
           - part: ios17
-            os: macos-14
+            os: macos-26
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:

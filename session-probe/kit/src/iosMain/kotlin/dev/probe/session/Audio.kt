@@ -235,7 +235,7 @@ internal class AudioProbe(private val file: String = "audio.ndjson") {
             file, "voices", "total" to voices.size,
             "voices" to wanted.map { mapOf("id" to it.identifier, "name" to it.name, "lang" to it.language, "quality" to it.quality) },
         )
-        for ((lang, text) in listOf("tr-TR" to "Bu bir ses denemesidir, bir, iki, üç.", "en-US" to "This is a speech test, one, two, three.")) {
+        for ((lang, text) in listOf("en-US" to "This is a speech test, one, two, three.", "tr-TR" to "Bu bir ses denemesidir, bir, iki, üç.", "en-GB" to "This is a speech test, one, two, three.")) {
             val synth = AVSpeechSynthesizer()
             synth.usesApplicationAudioSession = true
             val utterance = AVSpeechUtterance(string = text)

@@ -19,7 +19,7 @@ def load(parts, name):
 
 def main():
     parts, target = sys.argv[1], sys.argv[2]
-    build, a, b, misc, ios17 = (load(parts, n) for n in ("build", "locA", "locB", "misc", "ios17"))
+    build, a, b, ab, misc, ios17 = (load(parts, n) for n in ("build", "locA", "locB", "locAB", "misc", "ios17"))
 
     def crit(p):
         return p and p.get("criteria")
@@ -28,13 +28,15 @@ def main():
         return p and p.get("phases", {}).get(name)
 
     summary = {
-        "a_backgroundFixes150s": {"A": crit(a) and crit(a)["1_backgroundFixes150s"], "B": crit(b) and crit(b)["1_backgroundFixes150s"]},
-        "b_longestTickGapIn7minStop": {"A": crit(a) and crit(a)["2_longestTickGapInStop"], "B": crit(b) and crit(b)["2_longestTickGapInStop"]},
-        "b_streamAliveAfterStop": {"A": crit(a) and crit(a)["2_streamAliveAfterStop"], "B": crit(b) and crit(b)["2_streamAliveAfterStop"]},
+        "a_backgroundFixes150s": {"A": crit(a) and crit(a)["1_backgroundFixes150s"], "B": crit(b) and crit(b)["1_backgroundFixes150s"], "AB": crit(ab) and crit(ab)["1_backgroundFixes150s"]},
+        "b_longestTickGapIn7minStop": {"A": crit(a) and crit(a)["2_longestTickGapInStop"], "B": crit(b) and crit(b)["2_longestTickGapInStop"], "AB": crit(ab) and crit(ab)["2_longestTickGapInStop"]},
+        "b_streamAliveAfterStop": {"A": crit(a) and crit(a)["2_streamAliveAfterStop"], "B": crit(b) and crit(b)["2_streamAliveAfterStop"], "AB": crit(ab) and crit(ab)["2_streamAliveAfterStop"]},
         "b_cadenceSetStop": {"A": phase(a, "stop-set"), "B": phase(b, "stop-set")},
         "b_cadenceCrawl05": {"A": phase(a, "crawl"), "B": phase(b, "crawl")},
-        "c_backgroundRelaunch": {"A": crit(a) and crit(a)["3_backgroundRelaunch"], "B": crit(b) and crit(b)["3_backgroundRelaunch"]},
-        "c_rejoinSeconds": {"A": crit(a) and crit(a)["3_rejoinSeconds"], "B": crit(b) and crit(b)["3_rejoinSeconds"]},
+        "c_backgroundRelaunch": {"A": crit(a) and crit(a)["3_backgroundRelaunch"], "B": crit(b) and crit(b)["3_backgroundRelaunch"], "AB": crit(ab) and crit(ab)["3_backgroundRelaunch"]},
+        "c_rejoinSeconds": {"A": crit(a) and crit(a)["3_rejoinSeconds"], "B": crit(b) and crit(b)["3_rejoinSeconds"], "AB": crit(ab) and crit(ab)["3_rejoinSeconds"]},
+        "c_backgroundRelaunchTiming": {n: p and p.get("afterTerminate", {}).get("backgroundRelaunchTiming") for n, p in (("A", a), ("B", b), ("AB", ab))},
+        "b_managerBestCadence": misc and misc.get("managerBestCadence"),
         "c_willTerminateOnSimctlTerminate": {"A": a and len(a.get("willTerminateLogged", [])), "B": b and len(b.get("willTerminateLogged", []))},
         "d_sessionCycles": misc and misc.get("cycles"),
         "e_durationErrorMs": misc and misc.get("durationErrorMs"),
@@ -53,7 +55,7 @@ def main():
         "run": os.environ.get("GITHUB_RUN_ID"),
         "commit": os.environ.get("GITHUB_SHA"),
         "summary": summary,
-        "parts": {"build": build, "locA": a, "locB": b, "misc": misc, "ios17": ios17},
+        "parts": {"build": build, "locA": a, "locB": b, "locAB": ab, "misc": misc, "ios17": ios17},
     }
     with open(target, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1, ensure_ascii=False)

@@ -26,6 +26,7 @@ object Probe {
     private var booted = false
     private var mode = "idle"
     private var location: LocationOption? = null
+    private var extra: LocationOption? = null
     private var ticks = 0
     private var timer: NSTimer? = null
     private var backgroundEntries = 0
@@ -60,6 +61,11 @@ object Probe {
         observeLifecycle()
         when (mode) {
             "locA" -> startLocation(LiveUpdatesOption("loc.ndjson"))
+            // Both at once: the manager carries the fixes and the tick, the live updater is there for the relaunch.
+            "locAB" -> {
+                LiveUpdatesOption("loc-live.ndjson").also { extra = it }.start()
+                startLocation(ManagerOption("loc.ndjson"))
+            }
             "locB" -> {
                 startLocation(ManagerOption("loc.ndjson"))
                 scope.launch {

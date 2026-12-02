@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Session probe on the iOS simulator. All CI logic is here so a borrowed Mac runs the same steps.
 #   session-probe/ci/run.sh build            builds SessionProbe.app twice (default, and with the iOS 18 class) into build/session/apps
-#   session-probe/ci/run.sh locA|locB|misc   one part on a fresh simulator (apps from build/session/apps)
+#   session-probe/ci/run.sh locA|locB|locAB|misc   one part on a fresh simulator (apps from build/session/apps)
 #   session-probe/ci/run.sh ios17            launches both apps on an iOS 17 runtime if one exists or can be downloaded
 # Every part writes build/session/<part>/ with raw app logs, phases.ndjson and part-<part>.json (ci/analyze.py).
 set -euo pipefail
@@ -39,7 +39,10 @@ print((preferred or phones)[0]["udid"])
 ' "$sdk"
 }
 
-running() { xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "UIKitApplication:$BUNDLE_ID" ; }
+running() { # no "| grep -q" under pipefail: grep's early exit fails the pipeline with SIGPIPE
+  local list; list="$(xcrun simctl spawn "$UDID" launchctl list 2>/dev/null || true)"
+  [[ "$list" == *"UIKitApplication:$BUNDLE_ID"* ]]
+}
 
 collect() { # copies the app's Documents into $OUT/docs
   local data
@@ -135,7 +138,7 @@ build)
   python3 "$SP/ci/analyze.py" build "$OUT" "$SP/clips/manifest.json"
   ;;
 
-locA|locB)
+locA|locB|locAB)
   UDID="$(pick_sim)"
   mkdir -p "$OUT/app" && tar -xf "$APPS/default.tar" -C "$OUT/app"
   prepare_sim "$OUT/app/$APP_NAME.app"
@@ -194,10 +197,21 @@ misc)
     sleep 5
     grep -q '"k":"done"' "$DATA/Documents/audio.ndjson" 2>/dev/null && break
   done
+  # Fix cadence of the manager at best accuracy (no SLOW in this mode) for a set point and a 0.5 m/s crawl, behind.
+  mark set-best
+  xcrun simctl location "$UDID" clear 2>/dev/null || true
+  xcrun simctl location "$UDID" set "$STOP"
+  sleep 40
+  mark crawl-best
+  route_start 0.5 "$STOP" "$STOP2" "$STOP" "$STOP2" "$STOP" "$STOP2" "$STOP"
+  sleep 60
   mark foreground-again
   xcrun simctl launch "$UDID" "$BUNDLE_ID" || true
   sleep 6
   xcrun simctl io "$UDID" screenshot "$OUT/2-after-audio.png" || true
+  { echo "## simctl privacy (does it know notifications?)"; xcrun simctl privacy 2>&1 | head -n 40
+    xcrun simctl privacy "$UDID" grant notifications "$BUNDLE_ID" 2>&1 && echo "grant notifications: accepted" || echo "grant notifications: refused"
+  } > "$OUT/privacy.txt" 2>&1 || true
   running && echo "running at end" > "$OUT/alive.txt" || echo "NOT running at end" > "$OUT/alive.txt"
   collect
   # The iOS 18 class referenced from Kotlin, on this (iOS 26) runtime: the control for the iOS 17 part.

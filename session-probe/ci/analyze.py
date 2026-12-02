@@ -96,6 +96,12 @@ def location_part(out, name):
     relaunched_in_background = [e for e in boots if terminate and relaunch and terminate <= e["t"] < relaunch]
     manual = [e for e in boots if relaunch and e["t"] >= relaunch]
     first_fix_after = None
+    first_fix_after_background_boot = None
+    if relaunched_in_background:
+        boot_t = relaunched_in_background[0]["t"]
+        after = [e["t"] for e in fixes if e["t"] >= boot_t]
+        if after:
+            first_fix_after_background_boot = {"bootAfterTerminate": round(boot_t - terminate, 2), "firstFixAfterBoot": round(after[0] - boot_t, 2)}
     if manual:
         after = [e["t"] for e in fixes if e["t"] >= manual[0]["t"]]
         if after:
@@ -106,7 +112,7 @@ def location_part(out, name):
     later = per_phase.get("crawl", {}).get("fixes", 0) + per_phase.get("moving-again", {}).get("fixes", 0)
     result = {
         "part": name,
-        "option": "A" if name.endswith("A") else "B",
+        "option": {"locA": "A", "locB": "B", "locAB": "B + live updater"}.get(name, name),
         "phases": per_phase,
         "launches": launches,
         "willTerminateLogged": [e for e in launches if e.get("k") == "willTerminate"],
@@ -118,6 +124,7 @@ def location_part(out, name):
             "backgroundRelaunches": relaunched_in_background,
             "manualLaunch": manual[:1],
             "secondsFromManualLaunchToFirstFix": first_fix_after,
+            "backgroundRelaunchTiming": first_fix_after_background_boot,
         },
         "criteria": {
             "1_backgroundFixes150s": moving_bg.get("fixesBackground"),
@@ -131,6 +138,11 @@ def location_part(out, name):
             "crashReports": [os.path.basename(p) for p in glob.glob(os.path.join(out, "*.ips"))],
         },
     }
+    live = lines(os.path.join(docs, "loc-live.ndjson"))
+    if live:
+        result["liveUpdaterAlongside"] = {
+            phase: sum(1 for e in live if e.get("k") == "fix" and start <= e["t"] < end) for phase, start, end in phases_of(out)
+        }
     if name == "locB":
         notices = lines(os.path.join(docs, "notices.ndjson"))
         dead = [e for e in notices if e.get("k") == "deadman"]
@@ -147,6 +159,24 @@ def location_part(out, name):
             "deadmanSamples": dead[:3] + dead[-2:],
             "shortLead": [e for e in notices if e.get("k", "").startswith("short")],
             "presented": [e for e in notices if e.get("k") in ("willPresent", "response")],
+        }
+    return result
+
+
+def manager_cadence(out, docs):
+    fixes = [e for e in lines(os.path.join(docs, "loc.ndjson")) if e.get("k") == "fix"]
+    result = {}
+    for phase, start, end in phases_of(out):
+        if phase not in ("set-best", "crawl-best"):
+            continue
+        f = [e for e in fixes if start <= e["t"] < end]
+        t = [e["t"] for e in f]
+        result[phase] = {
+            "seconds": round(end - start, 1),
+            "fixes": len(f),
+            "interval": stats([b - a for a, b in zip(t, t[1:])]),
+            "speeds": sorted({e.get("spd") for e in f})[:8],
+            "longestSilenceWithoutFix": gaps(t, start, end),
         }
     return result
 
@@ -207,6 +237,8 @@ def misc_part(out, manifest):
         "serviceSession": next((e for e in misc if e.get("k") == "serviceSession"), None),
         "intent": lines(os.path.join(docs, "intent.ndjson")),
         "launches": lines(os.path.join(docs, "launches.ndjson")),
+        "managerBestCadence": manager_cadence(out, docs),
+        "privacy": read(os.path.join(out, "privacy.txt"), 4000),
         "fixesDuringAudio": sum(1 for e in lines(os.path.join(docs, "loc.ndjson")) if e.get("k") == "fix" and e.get("s") == "background"),
         "alive": (read(os.path.join(out, "alive.txt")) or "").strip(),
         "crashReports": [os.path.basename(p) for p in glob.glob(os.path.join(out, "*.ips"))],
@@ -245,7 +277,7 @@ def build_part(out):
 def main():
     what, out, manifest_path = sys.argv[1], sys.argv[2], sys.argv[3]
     manifest = json.load(open(manifest_path)) if os.path.exists(manifest_path) else {}
-    if what in ("locA", "locB"):
+    if what in ("locA", "locB", "locAB"):
         result = location_part(out, what)
     elif what == "misc":
         result = misc_part(out, manifest)
