@@ -251,37 +251,60 @@ print(rts[-1]["identifier"] if rts else "")'; }
   mkdir -p "$OUT/app" "$OUT/svc"
   tar -xf "$APPS/default.tar" -C "$OUT/app"
   prepare_sim "$OUT/app/$APP_NAME.app"
+  # The combined option (manager + live updater) on iOS 17: fixes behind, a 3-minute stop, moving again, a terminate.
   route_start 15 "${ROUTE[@]}"
   mark foreground
-  xcrun simctl launch "$UDID" "$BUNDLE_ID" -sessionMode locA || true
+  xcrun simctl launch "$UDID" "$BUNDLE_ID" -sessionMode locAB || true
   sleep 25
   mark moving-background
   xcrun simctl launch "$UDID" com.apple.Preferences || true
-  sleep 60
+  sleep 90
   mark stop-set
   xcrun simctl location "$UDID" clear 2>/dev/null || true
   xcrun simctl location "$UDID" set "$STOP"
-  sleep 90
+  sleep 180
   mark moving-again
   route_start 15 "${ROUTE[@]}"
-  sleep 30
+  sleep 60
   mark foreground-again
   xcrun simctl launch "$UDID" "$BUNDLE_ID" || true
   sleep 5
-  xcrun simctl io "$UDID" screenshot "$OUT/1-ios17-locA.png" || true
-  running && echo "locA running on iOS 17" > "$OUT/alive.txt" || echo "locA NOT running on iOS 17" > "$OUT/alive.txt"
+  xcrun simctl io "$UDID" screenshot "$OUT/1-ios17-locAB.png" || true
+  mark terminate
+  xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
+  sleep 60
+  mark relaunch
+  xcrun simctl launch "$UDID" "$BUNDLE_ID" || true
+  sleep 15
+  running && echo "locAB running on iOS 17" > "$OUT/alive.txt" || echo "locAB NOT running on iOS 17" > "$OUT/alive.txt"
   collect
   if [ -f "$APPS/svc18.tar" ]; then
+    # Does the app that references CLServiceSession from Kotlin start at all on iOS 17? A started process writes an
+    # "early" line from the Swift App's init; dyld refusing a missing strong symbol never gets there.
     mark svc18
     tar -xf "$APPS/svc18.tar" -C "$OUT/svc"
     xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
+    xcrun simctl location "$UDID" clear 2>/dev/null || true
     xcrun simctl install "$UDID" "$OUT/svc/$APP_NAME.app"
-    xcrun simctl launch --console-pty "$UDID" "$BUNDLE_ID" -sessionMode svc18 > "$OUT/svc18-console.txt" 2>&1 &
-    CONSOLE=$!
-    sleep 12
-    running && echo "svc18 running on iOS 17" >> "$OUT/alive.txt" || echo "svc18 NOT running on iOS 17" >> "$OUT/alive.txt"
-    kill "$CONSOLE" 2>/dev/null || true
-    head -c 4000 "$OUT/svc18-console.txt" || true
+    set +e
+    xcrun simctl launch "$UDID" "$BUNDLE_ID" -sessionMode svc18 > "$OUT/svc18-launch.txt" 2>&1
+    echo "simctl launch exit=$?" >> "$OUT/svc18-launch.txt"
+    set -e
+    sleep 8
+    DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null || true)"
+    cp "$DATA/Documents/launches.ndjson" "$OUT/svc18-launches.ndjson" 2>/dev/null || true
+    xcrun simctl spawn "$UDID" log show --last 2m --style compact       --predicate 'eventMessage CONTAINS[c] "SessionProbe" AND (eventMessage CONTAINS[c] "dyld" OR eventMessage CONTAINS[c] "symbol" OR eventMessage CONTAINS[c] "CLServiceSession" OR eventMessage CONTAINS[c] "crash" OR eventMessage CONTAINS[c] "exit")'       > "$OUT/svc18-system.log" 2>&1 || true
+    ls -t "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | head -n 10 > "$OUT/svc18-reports.txt" || true
+    for f in "$HOME"/Library/Logs/DiagnosticReports/*.ips; do
+      [ -f "$f" ] && grep -q "SessionProbe" "$f" && cp "$f" "$OUT/" || true
+    done
+    # Control: the default build, same mode, same runtime.
+    mark svc18-control
+    xcrun simctl install "$UDID" "$OUT/app/$APP_NAME.app"
+    xcrun simctl launch "$UDID" "$BUNDLE_ID" -sessionMode svc18 >> "$OUT/svc18-launch.txt" 2>&1 || true
+    sleep 6
+    cp "$DATA/Documents/launches.ndjson" "$OUT/svc18-control-launches.ndjson" 2>/dev/null || true
+    head -c 3000 "$OUT/svc18-launch.txt"; head -n 20 "$OUT/svc18-system.log" || true
   fi
   xcrun simctl location "$UDID" clear || true
   mark end

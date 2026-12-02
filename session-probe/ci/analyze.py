@@ -247,11 +247,16 @@ def misc_part(out, manifest):
 
 def ios17_part(out):
     docs = os.path.join(out, "docs")
-    loc = location_part(out, "ios17")
+    loc = location_part(out, "locAB")
     return {
         "part": "ios17",
-        "runtimes": read(os.path.join(out, "runtimes.txt")),
-        "locA": {k: loc[k] for k in ("phases", "start", "handlerErrors")},
+        "runtimes": (read(os.path.join(out, "runtimes.txt")) or "")[-600:],
+        "locAB": {k: loc.get(k) for k in ("phases", "start", "handlerErrors", "afterTerminate", "liveUpdaterAlongside", "criteria")},
+        "svc18Launch": read(os.path.join(out, "svc18-launch.txt"), 3000),
+        "svc18Launches": lines(os.path.join(out, "svc18-launches.ndjson")),
+        "svc18ControlLaunches": lines(os.path.join(out, "svc18-control-launches.ndjson")),
+        "svc18SystemLog": read(os.path.join(out, "svc18-system.log"), 6000),
+        "svc18Reports": read(os.path.join(out, "svc18-reports.txt"), 2000),
         "launches": lines(os.path.join(docs, "launches.ndjson")),
         "serviceSession": [e for e in lines(os.path.join(docs, "misc.ndjson")) if e.get("k") == "serviceSession"],
         "alive": (read(os.path.join(out, "alive.txt")) or "").strip(),

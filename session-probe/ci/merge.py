@@ -47,7 +47,8 @@ def main():
         "h_intentEvents": misc and misc.get("intent"),
         "i_plist": misc and misc.get("plist"),
         "i_accuracy": misc and misc.get("accuracy"),
-        "j_serviceSession": {"iOS26": misc and misc.get("serviceSession"), "iOS17": ios17 and {k: ios17.get(k) for k in ("alive", "serviceSession", "crashReports")}},
+        "j_serviceSession": {"iOS26": misc and misc.get("serviceSession"), "iOS17": ios17 and {k: ios17.get(k) for k in ("alive", "svc18Launch", "svc18Launches", "svc18ControlLaunches", "crashReports")}},
+        "ios17_locAB": ios17 and ios17.get("locAB", {}).get("criteria"),
         "k_callObserver": misc and misc.get("calls"),
     }
     result = {
