@@ -138,6 +138,10 @@ sleep 10; shot t3-b-cockpit-8s
 sleep 6; shot t3-b-cockpit-14s
 sleep 10; shot t3-c-automatic-again
 collect T3
+# Whether SpringBoard says anything about the home affordance while the preference changes.
+xcrun simctl spawn "$UDID" log show --last 2m --info --debug --style compact   --predicate 'eventMessage CONTAINS[c] "homeaffordance" OR eventMessage CONTAINS[c] "home affordance" OR eventMessage CONTAINS[c] "homeIndicator" OR eventMessage CONTAINS[c] "AutoHidden" OR eventMessage CONTAINS[c] "deferringSystemGestures" OR eventMessage CONTAINS[c] "screenEdgesDeferring"'   > "$OUT/t3-springboard.log" 2>/dev/null || true
+echo "T3 system log lines about the home affordance: $(grep -vc '^Timestamp\|^Filtering' "$OUT/t3-springboard.log" || true)"
+tail -n 40 "$OUT/t3-springboard.log" || true
 python3 "$TR/ci/png_bottom.py" "$OUT"/t3-*.png | tee "$OUT/t3-pixels.jsonl"
 python3 - "$OUT/t3-pixels.jsonl" >> "$SUMMARY" <<'EOF'
 import json, sys
@@ -165,12 +169,18 @@ launch T2; sleep 34; shot t2; collect T2
 echo "::endgroup::"
 
 echo "::group::T4 links (one per launch; the app must be in front to open a link)"
+# Start Safari once so that its first launch does not fall inside the https case.
+xcrun simctl launch "$UDID" com.apple.mobilesafari >/dev/null 2>&1 || true
+sleep 8
+xcrun simctl terminate "$UDID" com.apple.mobilesafari 2>/dev/null || true
 for link in tel https sms; do
   launch "T4$link"
-  sleep 4; shot "t4-$link"
-  # The link may have put another app in front: bring the probe back so its last timer runs.
+  if [ "$link" = https ]; then sleep 10; else sleep 4; fi
+  shot "t4-$link"
+  # The link may have put another app in front: bring the probe back so its last timers run.
   xcrun simctl launch "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
-  sleep 5; collect "T4$link"
+  if [ "$link" = https ]; then sleep 10; else sleep 5; fi
+  collect "T4$link"
 done
 echo "::endgroup::"
 

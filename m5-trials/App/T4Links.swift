@@ -26,7 +26,8 @@ enum T4 {
             Log.say("applicationState before open=\(UIApplication.shared.applicationState.rawValue) (0=active)")
             open(link)
         }
-        after(6) {
+        // An https link starts Safari (slow the first time); the app is then suspended until the script brings it back.
+        after(trial == "T4https" ? 15 : 6) {
             Log.say("VERDICT \(trial) PASS calls returned; open results: \(results); canSendText=\(MFMessageComposeViewController.canSendText())")
         }
     }
