@@ -132,16 +132,35 @@ launch T5; sleep 8; shot t5; collect T5
 echo "::endgroup::"
 
 echo "::group::T3 home indicator"
+# FrontBoard logs each scene's client-settings diff (homeIndicatorAutoHidden, screenEdgesDeferringSystemGestures):
+# stream it while T3 runs, so the system side of the preference is on record even if screenshots cannot show it.
+xcrun simctl spawn "$UDID" log stream --level debug --style compact \
+  --predicate 'eventMessage CONTAINS "homeIndicatorAutoHidden" OR eventMessage CONTAINS "screenEdgesDeferringSystemGestures"' \
+  > "$OUT/t3-frontboard.log" 2>&1 &
+STREAM_PID=$!
+sleep 3
 launch T3
 sleep 4; shot t3-a-automatic
 sleep 10; shot t3-b-cockpit-8s
 sleep 6; shot t3-b-cockpit-14s
 sleep 10; shot t3-c-automatic-again
+kill "$STREAM_PID" 2>/dev/null || true
 collect T3
-# Whether SpringBoard says anything about the home affordance while the preference changes.
-xcrun simctl spawn "$UDID" log show --last 2m --info --debug --style compact   --predicate 'eventMessage CONTAINS[c] "homeaffordance" OR eventMessage CONTAINS[c] "home affordance" OR eventMessage CONTAINS[c] "homeIndicator" OR eventMessage CONTAINS[c] "AutoHidden" OR eventMessage CONTAINS[c] "deferringSystemGestures" OR eventMessage CONTAINS[c] "screenEdgesDeferring"'   > "$OUT/t3-springboard.log" 2>/dev/null || true
-echo "T3 system log lines about the home affordance: $(grep -vc '^Timestamp\|^Filtering' "$OUT/t3-springboard.log" || true)"
-tail -n 40 "$OUT/t3-springboard.log" || true
+python3 - "$OUT/t3-frontboard.log" >> "$SUMMARY" <<'EOF2'
+import re, sys
+text = open(sys.argv[1], errors="replace").read()
+# Messages start with a timestamp; keep those about the probe's scene.
+msgs = re.split(r"\n(?=\d{4}-\d\d-\d\d )", text)
+probe = [m for m in msgs if "com.example.probe" in m or "ProbeApp" in m]
+anyYes = [m for m in msgs if "homeIndicatorAutoHidden = YES" in m]
+seen = []
+for m in probe:
+    h = re.search(r"homeIndicatorAutoHidden = (\w+)", m)
+    e = re.search(r"screenEdgesDeferringSystemGestures = (\d+)", m)
+    if h or e:
+        seen.append(f"{m[11:23]} hidden={h.group(1) if h else '-'} edges={e.group(1) if e else '-'}")
+print(f"VERDICT T3-system {'PASS' if any('hidden=YES' in s for s in seen) else 'INCONCLUSIVE'} FrontBoard client-settings diffs for the probe scene: {len(seen)}: " + " | ".join(seen[:8]) + f" (messages streamed: {len(msgs)}, about the probe: {len(probe)}; any scene with homeIndicatorAutoHidden = YES: {len(anyYes)}" + (f", first: {anyYes[0][:160]!r}" if anyYes else "") + ")")
+EOF2
 python3 "$TR/ci/png_bottom.py" "$OUT"/t3-*.png | tee "$OUT/t3-pixels.jsonl"
 python3 - "$OUT/t3-pixels.jsonl" >> "$SUMMARY" <<'EOF'
 import json, sys
