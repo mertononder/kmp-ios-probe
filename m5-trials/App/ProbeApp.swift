@@ -105,7 +105,7 @@ enum Trials {
         case "T1": T1.start()
         case "T2": T2.start()
         case "T3": T3.start(chrome)
-        case "T4": T4.start()
+        case "T4tel", "T4https", "T4sms": T4.start(trial)
         case "T5": T5.start()
         default: Log.say("no trial selected")
         }

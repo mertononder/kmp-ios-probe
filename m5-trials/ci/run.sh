@@ -70,6 +70,9 @@ BUILD_OK=1
 build bare ProbeAppBare "$ROOT/build/dd-bare" || BUILD_OK=0
 build ext-only ProbeWidgets "$ROOT/build/dd-ext" || BUILD_OK=0
 build full ProbeApp "$ROOT/build/dd-full" || BUILD_OK=0
+# Second round in the opposite order, so that a warm system cache does not favour one side.
+build full-2 ProbeApp "$ROOT/build/dd-full-2" || true
+build bare-2 ProbeAppBare "$ROOT/build/dd-bare-2" || true
 if [ "$BUILD_OK" = 1 ]; then
   # Incremental: one edit in the extension's Swift file, then the full app again.
   echo "// touched $(date +%s)" >> "$TR/Widgets/ProbeWidgets.swift"
@@ -161,15 +164,14 @@ echo "::group::T2 audio"
 launch T2; sleep 34; shot t2; collect T2
 echo "::endgroup::"
 
-echo "::group::T4 links"
-launch T4
-sleep 3; shot t4-after-tel
-sleep 4; shot t4-after-sms
-sleep 7; shot t4-after-wa
-# The https link puts Safari in front; bring the probe back so its last timers run, then read its file.
-sleep 6
-xcrun simctl launch "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
-sleep 8; collect T4
+echo "::group::T4 links (one per launch; the app must be in front to open a link)"
+for link in tel https sms; do
+  launch "T4$link"
+  sleep 4; shot "t4-$link"
+  # The link may have put another app in front: bring the probe back so its last timer runs.
+  xcrun simctl launch "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+  sleep 5; collect "T4$link"
+done
 echo "::endgroup::"
 
 echo "::group::T1 Live Activity"

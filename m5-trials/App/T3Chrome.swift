@@ -47,11 +47,13 @@ enum T3 {
             chrome.cockpit = false
             Log.say("cockpit = false")
         }
-        after(25) {
-            report("C-automatic-again")
-            let a = states["A-automatic"], b = states["B-cockpit+1s"], c = states["C-automatic-again"]
-            let ok = a?.0 == false && b?.0 == true && b?.1 == UIRectEdge.all.rawValue && c?.0 == false && c?.1 == 0
-            Log.say("VERDICT T3-preference \(ok ? "PASS" : "FAIL") root hosting controller reports hidden/edges A=\(String(describing: a)) B=\(String(describing: b)) C=\(String(describing: c))")
+        // Read the preference one and three seconds after the flag goes back (SwiftUI applies it on its next update).
+        after(25) { report("C-automatic-again+1s") }
+        after(27) {
+            report("C-automatic-again+3s")
+            let a = states["A-automatic"], b = states["B-cockpit+1s"], c = states["C-automatic-again+1s"]
+            let ok = a?.0 == false && a?.1 == 0 && b?.0 == true && b?.1 == UIRectEdge.all.rawValue && c?.0 == false && c?.1 == 0
+            Log.say("VERDICT T3-preference \(ok ? "PASS" : "FAIL") root hosting controller reports (hidden, edges) A=\(String(describing: a)) B=\(String(describing: b)) C=\(String(describing: c))")
         }
     }
 }
