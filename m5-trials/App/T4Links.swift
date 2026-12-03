@@ -2,7 +2,7 @@ import MessageUI
 import UIKit
 
 /// T4: what the simulator says about text messages, tel: and https links. The app declares no
-/// LSApplicationQueriesSchemes, as the real app would not. Numbers are the reserved fictional 555-01xx range.
+/// LSApplicationQueriesSchemes on purpose. Numbers are the reserved fictional 555-01xx range.
 /// One link per launch (T4tel, T4https, T4sms): iOS refuses open() from an app that is no longer in front.
 enum T4 {
     static let tel = "tel:5555550100"

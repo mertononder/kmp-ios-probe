@@ -31,7 +31,7 @@ func after(_ seconds: Double, _ block: @escaping () -> Void) {
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: block)
 }
 
-/// What a Kotlin flag would drive in the real app (D14): the cockpit hides the home indicator and defers the edges.
+/// The one flag the trial flips: in "cockpit" mode the root hides the home indicator and defers the screen edges.
 final class ChromeState: ObservableObject {
     @Published var cockpit = false
 }
